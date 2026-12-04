@@ -105,7 +105,11 @@ pub struct FileQueryParams {
     pub extension: Option<String>,
     pub status: Option<String>,
     pub collection_id: Option<i64>,
+    #[serde(default)]
+    pub collection_ids: Option<Vec<i64>>,
     pub tag_ids: Option<Vec<i64>>,
+    #[serde(default)]
+    pub tag_match_mode: Option<String>,
     pub has_notes: Option<bool>,
     pub sort_by: Option<String>,
     pub sort_order: Option<String>,
@@ -119,6 +123,16 @@ pub struct FileDetail {
     pub root_display_name: String,
     pub root_absolute_path: String,
     pub exists_on_disk: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FilePreview {
+    pub kind: String, // "text" | "image" | "unsupported"
+    pub text: Option<String>,
+    pub data_url: Option<String>,
+    pub mime: String,
+    pub truncated: bool,
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

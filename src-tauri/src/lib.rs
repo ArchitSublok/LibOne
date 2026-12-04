@@ -58,6 +58,7 @@ pub fn run() {
             commands::open_original_file,
             commands::show_in_file_explorer,
             commands::open_file_in_default_app,
+            commands::preview_file_content,
             commands::export_library_metadata,
             commands::compute_file_hash,
             commands::get_watcher_status,

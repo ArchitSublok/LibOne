@@ -577,6 +577,127 @@ pub fn open_original_file(file_id: i64, state: State<'_, AppState>) -> Result<()
     launch_file_safely(&file.absolute_path, &file.extension)
 }
 
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Read-only, bounded in-app preview for text and image files.
+/// Validates path authorization and enabled scan root before reading.
+#[tauri::command]
+pub fn preview_file_content(
+    file_id: i64,
+    state: State<'_, AppState>,
+) -> Result<crate::models::FilePreview, String> {
+    use std::io::Read;
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let file = validate_file_for_access(&db, file_id)?;
+    let path = std::path::Path::new(&file.absolute_path);
+    let ext = file.extension.trim().to_lowercase();
+
+    const MAX_TEXT_BYTES: usize = 256 * 1024;
+    const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
+
+    let text_exts = [
+        "txt", "md", "markdown", "json", "csv", "tsv", "log", "xml", "yaml", "yml", "toml", "ini",
+        "cfg", "rs", "ts", "tsx", "js", "jsx", "py", "html", "css", "sql", "sh", "ps1",
+    ];
+    if text_exts.contains(&ext.as_str()) {
+        let f = std::fs::File::open(path)
+            .map_err(|e| format!("Failed to open file for preview: {e}"))?;
+        let mut buf = Vec::with_capacity(8192);
+        f.take((MAX_TEXT_BYTES + 1) as u64)
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("Failed to read file for preview: {e}"))?;
+        let truncated = buf.len() > MAX_TEXT_BYTES;
+        if truncated {
+            buf.truncate(MAX_TEXT_BYTES);
+        }
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        return Ok(crate::models::FilePreview {
+            kind: "text".into(),
+            text: Some(text),
+            data_url: None,
+            mime: "text/plain".into(),
+            truncated,
+            message: if truncated {
+                Some("Preview truncated to first 256 KB.".into())
+            } else {
+                None
+            },
+        });
+    }
+
+    let image_mime = match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "svg" => Some("image/svg+xml"),
+        _ => None,
+    };
+
+    if let Some(mime) = image_mime {
+        let meta = std::fs::metadata(path)
+            .map_err(|e| format!("Failed to inspect image for preview: {e}"))?;
+        if meta.len() > MAX_IMAGE_BYTES {
+            return Ok(crate::models::FilePreview {
+                kind: "unsupported".into(),
+                text: None,
+                data_url: None,
+                mime: mime.into(),
+                truncated: false,
+                message: Some(
+                    "Image exceeds 5 MB in-app preview limit. Use 'Open Original' to view.".into(),
+                ),
+            });
+        }
+        let bytes = std::fs::read(path)
+            .map_err(|e| format!("Failed to read image for preview: {e}"))?;
+        let b64 = encode_base64(&bytes);
+        return Ok(crate::models::FilePreview {
+            kind: "image".into(),
+            text: None,
+            data_url: Some(format!("data:{mime};base64,{b64}")),
+            mime: mime.into(),
+            truncated: false,
+            message: None,
+        });
+    }
+
+    Ok(crate::models::FilePreview {
+        kind: "unsupported".into(),
+        text: None,
+        data_url: None,
+        mime: "application/octet-stream".into(),
+        truncated: false,
+        message: Some(format!(
+            "In-app preview is not available for '.{ext}' files. Use 'Open Original' to view in your default application."
+        )),
+    })
+}
+
 /// Show original file in Windows File Explorer (or reveal containing folder).
 /// Uses native process argument passing (`explorer.exe /select,"<path>"`), never a shell.
 #[tauri::command]

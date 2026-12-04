@@ -85,7 +85,9 @@ export interface FileQueryParams {
   extension?: string | null;
   status?: string | null;
   collection_id?: number | null;
+  collection_ids?: number[] | null;
   tag_ids?: number[] | null;
+  tag_match_mode?: "and" | "or" | null;
   has_notes?: boolean | null;
   sort_by?: "name" | "path" | "extension" | "size" | "modified" | "status" | null;
   sort_order?: "asc" | "desc" | null;
@@ -98,6 +100,15 @@ export interface FileDetail {
   root_display_name: string;
   root_absolute_path: string;
   exists_on_disk: boolean;
+}
+
+export interface FilePreview {
+  kind: "text" | "image" | "unsupported";
+  text: string | null;
+  data_url: string | null;
+  mime: string;
+  truncated: boolean;
+  message: string | null;
 }
 
 export interface WatcherRootStatus {

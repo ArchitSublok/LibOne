@@ -118,8 +118,9 @@ export const App: React.FC = () => {
   const [organizationLoading, setOrganizationLoading] = useState(true);
   const [organizationError, setOrganizationError] = useState<string | null>(null);
 
-  const [selectedCollectionId, setSelectedCollectionId] = useState<number | null>(null);
+  const [selectedCollectionIds, setSelectedCollectionIds] = useState<number[]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+  const [tagMatchMode, setTagMatchMode] = useState<"and" | "or">("and");
 
   const [collectionModalOpen, setCollectionModalOpen] = useState(false);
   const [editingCollection, setEditingCollection] = useState<Collection | null>(null);
@@ -238,8 +239,9 @@ export const App: React.FC = () => {
     searchQuery,
     statusFilter,
     extensionFilter,
-    selectedCollectionId,
+    selectedCollectionIds,
     selectedTagIds,
+    tagMatchMode,
     sortBy,
     sortOrder,
   ]);
@@ -255,8 +257,9 @@ export const App: React.FC = () => {
     searchQuery,
     statusFilter,
     extensionFilter,
-    selectedCollectionId,
+    selectedCollectionIds,
     selectedTagIds,
+    tagMatchMode,
     sortBy,
     sortOrder,
   ]);
@@ -271,8 +274,9 @@ export const App: React.FC = () => {
     searchQuery,
     statusFilter,
     extensionFilter,
-    selectedCollectionId,
+    selectedCollectionIds,
     selectedTagIds,
+    tagMatchMode,
     sortBy,
     sortOrder,
   ]);
@@ -334,8 +338,9 @@ export const App: React.FC = () => {
         root_id: selectedRootId,
         extension: extensionFilter !== "all" ? extensionFilter : null,
         status: statusFilter !== "all" ? statusFilter : null,
-        collection_id: selectedCollectionId,
+        collection_ids: selectedCollectionIds.length > 0 ? selectedCollectionIds : null,
         tag_ids: selectedTagIds.length > 0 ? selectedTagIds : null,
+        tag_match_mode: tagMatchMode,
         sort_by: sortBy,
         sort_order: sortOrder,
         page,
@@ -419,7 +424,13 @@ export const App: React.FC = () => {
   // ── Collection & tag filter handlers ──────────────────────────────────────
 
   const handleSelectCollection = (id: number | null) => {
-    setSelectedCollectionId(id);
+    if (id === null) {
+      setSelectedCollectionIds([]);
+      return;
+    }
+    setSelectedCollectionIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   };
 
   const handleToggleTag = (tagId: number) => {
@@ -429,7 +440,7 @@ export const App: React.FC = () => {
   };
 
   const handleClearOrganizationFilters = () => {
-    setSelectedCollectionId(null);
+    setSelectedCollectionIds([]);
     setSelectedTagIds([]);
   };
 
@@ -519,9 +530,7 @@ export const App: React.FC = () => {
     try {
       if (target.kind === "collection") {
         await deleteCollection(target.id);
-        if (selectedCollectionId === target.id) {
-          setSelectedCollectionId(null);
-        }
+        setSelectedCollectionIds((prev) => prev.filter((id) => id !== target.id));
       } else {
         await deleteTag(target.id);
         setSelectedTagIds((prev) =>
@@ -708,14 +717,14 @@ export const App: React.FC = () => {
   // ── Derived view state ────────────────────────────────────────────────────
 
   const activeCollection =
-    selectedCollectionId !== null
-      ? collections.find((c) => c.id === selectedCollectionId) ?? null
+    selectedCollectionIds.length > 0
+      ? collections.find((c) => c.id === selectedCollectionIds[0]) ?? null
       : null;
   const activeTags = selectedTagIds
     .map((id) => tags.find((t) => t.id === id))
     .filter((t): t is Tag => Boolean(t));
   const hasOrganizationFilter =
-    selectedCollectionId !== null || selectedTagIds.length > 0;
+    selectedCollectionIds.length > 0 || selectedTagIds.length > 0;
   const hasAnyFilter =
     Boolean(searchQuery) ||
     statusFilter !== "all" ||
@@ -1036,7 +1045,7 @@ export const App: React.FC = () => {
                   tagCounts={tagCounts}
                   loading={organizationLoading}
                   error={organizationError}
-                  selectedCollectionId={selectedCollectionId}
+                  selectedCollectionId={selectedCollectionIds[0] ?? null}
                   selectedTagIds={selectedTagIds}
                   onSelectCollection={handleSelectCollection}
                   onToggleTag={handleToggleTag}
@@ -1139,13 +1148,24 @@ export const App: React.FC = () => {
                       <button
                         type="button"
                         className="active-filter-chip-remove"
-                        onClick={() => setSelectedCollectionId(null)}
+                        onClick={() => setSelectedCollectionIds([])}
                         title="Clear collection filter"
                         aria-label="Clear collection filter"
                       >
                         <X size={11} />
                       </button>
                     </span>
+                  )}
+                  {activeTags.length > 1 && (
+                    <button
+                      type="button"
+                      className="active-filter-chip"
+                      onClick={() => setTagMatchMode((m) => (m === "and" ? "or" : "and"))}
+                      title="Toggle tag filter mode between AND (match all) and OR (match any)"
+                      style={{ cursor: "pointer" }}
+                    >
+                      Match: {tagMatchMode.toUpperCase()}
+                    </button>
                   )}
                   {activeTags.map((tag) => (
                     <span key={tag.id} className="active-filter-chip">

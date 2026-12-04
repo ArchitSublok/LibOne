@@ -373,20 +373,35 @@ impl Database {
         if let Some(ref q) = params.query.as_ref().filter(|q| !q.trim().is_empty()) {
             let bounded_query: String = q.trim().chars().take(MAX_QUERY_CHARS).collect();
             if !bounded_query.is_empty() {
-                where_clauses
-                    .push("(file_name LIKE ? OR absolute_path LIKE ? OR extension LIKE ?)".into());
+                where_clauses.push(
+                    "(file_name LIKE ? OR absolute_path LIKE ? OR extension LIKE ? \
+                     OR EXISTS (SELECT 1 FROM file_notes fn WHERE fn.file_id = indexed_files.id AND fn.note_text LIKE ?) \
+                     OR EXISTS (SELECT 1 FROM file_tags ft JOIN tags t ON t.id = ft.tag_id WHERE ft.file_id = indexed_files.id AND t.name LIKE ?) \
+                     OR EXISTS (SELECT 1 FROM file_collections fc JOIN collections c ON c.id = fc.collection_id WHERE fc.file_id = indexed_files.id AND c.name LIKE ?))"
+                        .into(),
+                );
                 let pattern = format!("%{bounded_query}%");
-                values.push(Box::new(pattern.clone()));
-                values.push(Box::new(pattern.clone()));
-                values.push(Box::new(pattern));
+                for _ in 0..6 {
+                    values.push(Box::new(pattern.clone()));
+                }
             }
         }
 
+        let mut selected_collections: Vec<i64> = params.collection_ids.clone().unwrap_or_default();
         if let Some(col_id) = params.collection_id {
-            where_clauses.push(
-                "id IN (SELECT file_id FROM file_collections WHERE collection_id = ?)".into(),
-            );
-            values.push(Box::new(col_id));
+            selected_collections.push(col_id);
+        }
+        selected_collections.sort_unstable();
+        selected_collections.dedup();
+        selected_collections.truncate(MAX_TAG_FILTERS);
+        if !selected_collections.is_empty() {
+            let placeholders = vec!["?"; selected_collections.len()].join(",");
+            where_clauses.push(format!(
+                "id IN (SELECT file_id FROM file_collections WHERE collection_id IN ({placeholders}))"
+            ));
+            for c in &selected_collections {
+                values.push(Box::new(*c));
+            }
         }
 
         if let Some(ref tag_ids) = params.tag_ids {
@@ -396,13 +411,27 @@ impl Database {
             unique_tags.truncate(MAX_TAG_FILTERS);
             if !unique_tags.is_empty() {
                 let placeholders = vec!["?"; unique_tags.len()].join(",");
-                where_clauses.push(format!(
-                    "id IN (SELECT file_id FROM file_tags WHERE tag_id IN ({placeholders}) GROUP BY file_id HAVING COUNT(DISTINCT tag_id) = ?)"
-                ));
-                for t in &unique_tags {
-                    values.push(Box::new(*t));
+                let is_or = params
+                    .tag_match_mode
+                    .as_deref()
+                    .map(|m| m.eq_ignore_ascii_case("or"))
+                    .unwrap_or(false);
+                if is_or {
+                    where_clauses.push(format!(
+                        "id IN (SELECT file_id FROM file_tags WHERE tag_id IN ({placeholders}))"
+                    ));
+                    for t in &unique_tags {
+                        values.push(Box::new(*t));
+                    }
+                } else {
+                    where_clauses.push(format!(
+                        "id IN (SELECT file_id FROM file_tags WHERE tag_id IN ({placeholders}) GROUP BY file_id HAVING COUNT(DISTINCT tag_id) = ?)"
+                    ));
+                    for t in &unique_tags {
+                        values.push(Box::new(*t));
+                    }
+                    values.push(Box::new(unique_tags.len() as i64));
                 }
-                values.push(Box::new(unique_tags.len() as i64));
             }
         }
 

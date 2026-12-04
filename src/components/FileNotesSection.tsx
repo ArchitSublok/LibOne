@@ -1,4 +1,55 @@
 import React, { useEffect, useRef, useState } from "react";
+
+function renderInlineMarkdown(line: string): React.ReactNode[] {
+  const tokens = line.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return tokens.map((tok, i) => {
+    if (tok.startsWith("`") && tok.endsWith("`") && tok.length >= 2) {
+      return (
+        <code key={i} className="note-inline-code">
+          {tok.slice(1, -1)}
+        </code>
+      );
+    }
+    if (tok.startsWith("**") && tok.endsWith("**") && tok.length >= 4) {
+      return <strong key={i}>{tok.slice(2, -2)}</strong>;
+    }
+    if (tok.startsWith("*") && tok.endsWith("*") && tok.length >= 2) {
+      return <em key={i}>{tok.slice(1, -1)}</em>;
+    }
+    return <React.Fragment key={i}>{tok}</React.Fragment>;
+  });
+}
+
+function renderMarkdownNote(text: string): React.ReactNode {
+  const lines = text.split(/\r?\n/);
+  return (
+    <div className="note-text">
+      {lines.map((line, idx) => {
+        if (line.startsWith("### ")) {
+          return <h5 key={idx} className="note-md-h">{renderInlineMarkdown(line.slice(4))}</h5>;
+        }
+        if (line.startsWith("## ")) {
+          return <h4 key={idx} className="note-md-h">{renderInlineMarkdown(line.slice(3))}</h4>;
+        }
+        if (line.startsWith("# ")) {
+          return <h3 key={idx} className="note-md-h">{renderInlineMarkdown(line.slice(2))}</h3>;
+        }
+        if (line.startsWith("- ") || line.startsWith("* ")) {
+          return (
+            <div key={idx} className="note-md-li">
+              <span>•</span>
+              <span>{renderInlineMarkdown(line.slice(2))}</span>
+            </div>
+          );
+        }
+        if (line.trim() === "") {
+          return <div key={idx} style={{ height: "0.4em" }} />;
+        }
+        return <p key={idx} style={{ margin: "0 0 0.25em 0" }}>{renderInlineMarkdown(line)}</p>;
+      })}
+    </div>
+  );
+}
 import {
   AlertCircle,
   AlertTriangle,
@@ -391,7 +442,7 @@ export const FileNotesSection: React.FC<Props> = ({
                   renderEditor("Edit note")
                 ) : (
                   <>
-                    <p className="note-text">{note.note_text}</p>
+                    {renderMarkdownNote(note.note_text)}
 
                     <div className="note-meta">
                       <span title={note.created_at}>

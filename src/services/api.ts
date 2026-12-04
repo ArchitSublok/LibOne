@@ -630,6 +630,20 @@ export async function getLibraryExtensions(): Promise<string[]> {
 }
 
 /** Open original file using Windows registered default application. */
+export async function previewFileContent(fileId: number): Promise<import("../types").FilePreview> {
+  if (isTauriEnvironment()) {
+    return invoke<import("../types").FilePreview>("preview_file_content", { fileId });
+  }
+  return {
+    kind: "unsupported",
+    text: null,
+    data_url: null,
+    mime: "application/octet-stream",
+    truncated: false,
+    message: "In-app preview is only available in the desktop app.",
+  };
+}
+
 export async function openOriginalFile(fileId: number): Promise<void> {
   if (isTauriEnvironment()) {
     await invoke<void>("open_original_file", { fileId });
