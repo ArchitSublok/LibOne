@@ -286,8 +286,8 @@ fn run_coalescing_event_loop(
     is_coalescing: Arc<AtomicBool>,
     is_refreshing: Arc<AtomicBool>,
 ) {
-    let quiet_duration = Duration::from_millis(500);
-    let max_coalesce_duration = Duration::from_millis(2500);
+    let quiet_duration = Duration::from_millis(250);
+    let max_coalesce_duration = Duration::from_millis(1500);
 
     let mut pending_paths: HashSet<PathBuf> = HashSet::new();
     let mut fallback_to_rescan = false;
@@ -333,16 +333,16 @@ fn run_coalescing_event_loop(
                     }
                 }
 
-                // If max coalesce window exceeded or path count > 50, trigger immediately
+                // If max coalesce window exceeded or path count > 500, trigger immediately
                 let elapsed = burst_start.map(|s| s.elapsed()).unwrap_or_default();
-                if elapsed >= max_coalesce_duration || pending_paths.len() > 50 {
+                if elapsed >= max_coalesce_duration || pending_paths.len() > 500 {
                     trigger_refresh(
                         root_id,
                         &root_path,
                         &db,
                         &app_handle,
                         &pending_paths,
-                        fallback_to_rescan || pending_paths.len() > 50,
+                        fallback_to_rescan || pending_paths.len() > 500,
                         &is_coalescing,
                         &is_refreshing,
                     );
